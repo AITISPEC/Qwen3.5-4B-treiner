@@ -1,0 +1,34 @@
+# config.yaml
+paths:
+  base_dir: ./project
+  result_model_dir: ${base_dir}/result # Результат обучения
+  checks_dir: ${result_model_dir}/checkpoints # Чекпоинты
+  bests_dir: ${result_model_dir}/bests # история лучших моделей
+  final_model_dir: ${result_model_dir}/final # Финальная модель
+  logs_dir: ${result_model_dir}/logs # Логи и мониторинг
+  temp_dir: ${result_model_dir}/temp # Временные файлы
+
+  source_model_dir: ${base_dir}/model #Исходная модель
+  dataset_dir: ${base_dir}/dataset #Датасет
+  data_dir: ${result_model_dir}/data #Метаданные
+
+  merge_dir: ${base_dir}/merge
+
+training:
+  epochs: 3 # 1 для теста
+  max_len: 768
+  batch_size: 1
+  accumulation_steps: 20
+  learning_rate: 5e-5
+  weight_decay: 0.01
+  fp32: false
+  use_triton: True
+  num_workers: 4 # 1 для теста
+  warmup_percent: 0.15
+  checkpoint_save_percent: 10   # % от общего числа шагов для сохранения чекпоинтов
+  lora_r: 4
+  lora_alpha: 8
+  lora_dropout: 0.05
+  lora_modules: ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+  lora_bias: "none"
+  lora_task_type: "CAUSAL_LM"

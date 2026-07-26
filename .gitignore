@@ -1,0 +1,7 @@
+.venv
+.vs
+*.bat
+*.ps1
+dump/
+__pycache__/
+project/

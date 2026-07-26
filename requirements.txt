@@ -1,0 +1,16 @@
+transformers
+tqdm
+colorama
+nvidia-ml-py
+psutil
+fastapi
+pydantic
+uvicorn
+scikit-learn
+matplotlib
+pandas
+requests
+peft
+datasets
+tensorboard
+safetensors
