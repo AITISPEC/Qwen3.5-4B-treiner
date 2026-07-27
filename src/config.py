@@ -103,48 +103,80 @@ def rainbow_text(text):
 	return result + Style.RESET_ALL
 
 
-def progress_bar(total, label="Прогресс", on_cancel=None):
-	"""
-	Прогресс‑бар с обработкой Ctrl+C.
+# config.py
 
-	Args:
-			total (int): общее число шагов.
-			label (str): подпись к бару.
-			on_cancel (func): функция, вызываемая при прерывании (опционально).
-	"""
+_progress_active = False
+_progress_total = 0
+_progress_label = ""
+
+
+def progress_bar(total, label="Прогресс", on_cancel=None, current=None):
+	global _progress_active, _progress_total, _progress_label
+
 	try:
-		for i in range(total + 1):
-			percent = (i / total) * 100
-			filled = int(30 * i // total)
+		# Если current не передан — запускаем цикл, но только если нет активного бара
+		if current is None:
+			if _progress_active:
+				# Если бар уже активен, просто игнорируем этот вызов (чтобы не дублировать)
+				return True
+			_progress_active = True
+			_progress_total = total
+			_progress_label = label
+
+			for i in range(total + 1):
+				percent = (i / total) * 100
+				filled = int(30 * i // total)
+				bar = "█" * filled + "░" * (30 - filled)
+				color = (
+					Fore.RED
+					if percent < 30
+					else Fore.YELLOW
+					if percent < 70
+					else Fore.GREEN
+				)
+				print(
+					f"\r{Style.BRIGHT}{color}{label}: |{bar}| {percent:6.1f}%{Style.RESET_ALL}",
+					end="",
+					flush=True,
+				)
+				time.sleep(0.1)
+			print()  # завершаем строку
+			_progress_active = False
+			return True
+
+		# Если current передан — обновляем строку без запуска цикла
+		else:
+			if current < 0:
+				current = 0
+			if current > total:
+				current = total
+			percent = (current / total) * 100
+			filled = int(30 * current // total)
 			bar = "█" * filled + "░" * (30 - filled)
-
-			# Цвет в зависимости от прогресса
-			if percent < 30:
-				color = Fore.RED
-			elif percent < 70:
-				color = Fore.YELLOW
-			else:
-				color = Fore.GREEN
-
-			# Вывод в одну строку (\r — возврат в начало строки)
+			color = (
+				Fore.RED
+				if percent < 30
+				else Fore.YELLOW
+				if percent < 70
+				else Fore.GREEN
+			)
+			# Выводим с \r, чтобы перезаписать строку
 			print(
-				f"{Style.BRIGHT}"
-				f"\r{color}{label}: |{bar}| {percent:6.1f}%{Style.RESET_ALL}",
+				f"\r{Style.BRIGHT}{color}{label}: |{bar}| {percent:6.1f}%{Style.RESET_ALL}",
 				end="",
 				flush=True,
 			)
-			time.sleep(0.1)  # имитация работы; уберите/измените в реальном коде
-
-		print()  # новая строка после бара
+			if current == total:
+				print()  # завершаем строку
+			return True
 
 	except KeyboardInterrupt:
+		print()
 		error(f"Прервано пользователем {Fore.YELLOW}(Ctrl+C)")
 		if on_cancel:
-			on_cancel()  # вызов коллбэка (например, очистка, лог, выход)
-		print()  # дополнительная пустая строка для читаемости
-		return False  # признак прерывания
-	print()  # новая строка после бара
-	return True  # признак успешного завершения
+			on_cancel()
+		_progress_active = False
+		return False
 
 
 def create_folders():
@@ -310,3 +342,20 @@ if "paths" in raw_config or "training" in raw_config:
 else:
 	# Старый формат (плоский)
 	config = resolve_flat_dict(raw_config)
+
+import threading
+
+import_progress = 0
+total_imports = 9
+import_lock = threading.Lock()
+
+
+def update_import_progress():
+	global import_progress
+	with import_lock:
+		import_progress += 1
+
+
+def get_import_progress():
+	with import_lock:
+		return import_progress

@@ -1,4 +1,6 @@
 # train.py
+from src.config import progress_bar as bar
+
 ma = False
 if __name__ == "__main__":
 	ma = True
@@ -9,6 +11,7 @@ tot = tt()
 from colorama import Back, Fore, Style, init
 
 init()
+bar(9, "Загрузка модулей...", current=1)
 
 
 def ts(t, n):
@@ -49,7 +52,7 @@ import pickle
 
 if ma:
 	print(ts(st, "pickle"))
-
+bar(9, "Загрузка модулей...", current=2)
 import yaml
 
 if ma:
@@ -69,7 +72,7 @@ import warnings
 
 if ma:
 	print(ts(st, "warnings"))
-
+bar(9, "Загрузка модулей...", current=3)
 import signal
 
 if ma:
@@ -82,7 +85,13 @@ if ma:
 
 if ma:
 	try:
-		from config import config, success, info, warning, error
+		from config import (
+			config,
+			success,
+			info,
+			warning,
+			error,
+		)
 	except Exception as e:
 		error(f"Ошибка загрузки конфига: {e}")
 	print(ts(st, "config"))
@@ -94,11 +103,13 @@ else:
 
 if not config.get("epochs") or not config.get("max_len"):
 	error("Пропущены обязательные поля конфига (epochs, max_len)")
+bar(9, "Загрузка модулей...", current=4)
 
 from liger_kernel.transformers import LigerCrossEntropyLoss
 
 if ma:
 	print(ts(st, "liger_kernel"))
+bar(9, "Загрузка модулей...", current=5)
 
 import torch
 import torch.nn as nn
@@ -110,6 +121,8 @@ from torch.utils.tensorboard import SummaryWriter
 if ma:
 	print(ts(st, "torch"))
 
+bar(9, "Загрузка модулей...", current=6)
+
 from transformers import (
 	AutoTokenizer,
 	AutoModelForCausalLM,
@@ -119,10 +132,14 @@ from transformers import (
 if ma:
 	print(ts(st, "transformers"))
 
+bar(9, "Загрузка модулей...", current=7)
+
 from peft import LoraConfig, get_peft_model
 
 if ma:
 	print(ts(st, "peft"))
+
+bar(9, "Загрузка модулей...", current=8)
 
 if ma:
 	print("\n" + ts(tot, "Общее время импортов") + "\n")
@@ -187,10 +204,12 @@ def select_base_model():
 	while True:
 		try:
 			choice = input(
-				"Выберите номер (0 для исходной, или номер из списка): "
+				"Нажмите Enter для исходной, или выберите номер из списка: "
 			).strip()
-			if choice == "0":
+
+			if not choice:
 				return default_model
+
 			idx = int(choice) - 1
 			if 0 <= idx < len(merged):
 				return str(merged[idx] / "model")
@@ -351,7 +370,9 @@ class CausalLMTrainer:
 		self.global_step = 0
 		self.best_loss = float("inf")
 		self.writer = SummaryWriter(self.log_dir)
-		self.criterion = nn.CrossEntropyLoss(ignore_index=-100)
+		# self.criterion = nn.CrossEntropyLoss(ignore_index=-100)
+		self.criterion = LigerCrossEntropyLoss(ignore_index=-100)
+		# self.criterion = torch.compile(LigerCrossEntropyLoss(ignore_index=-100))
 
 		signal.signal(signal.SIGINT, self._emergency_save)
 		signal.signal(signal.SIGTERM, self._emergency_save)
@@ -372,7 +393,6 @@ class CausalLMTrainer:
 		progress_bar = tqdm(
 			self.train_loader, desc=f"Epoch {epoch+1}/{self.epochs} [Train]"
 		)
-
 		self.optimizer.zero_grad()
 
 		for step, batch in enumerate(progress_bar):
@@ -381,26 +401,33 @@ class CausalLMTrainer:
 			labels = batch["labels"].to(self.device)
 
 			with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-				outputs = self.model(
-					input_ids=input_ids, attention_mask=attention_mask, labels=labels
+				outputs = self.model(input_ids=input_ids, attention_mask=attention_mask)
+				logits = outputs.logits
+				shift_logits = logits[..., :-1, :]  # без .contiguous()
+				shift_labels = labels[..., 1:]  # без .contiguous()
+				loss = self.criterion(
+					shift_logits.reshape(-1, self.model.config.vocab_size),
+					shift_labels.reshape(-1),
 				)
 
-			loss = outputs.loss
-
-			if loss is None or torch.isnan(loss) or torch.isinf(loss) or loss.item() == 0:
+			if (
+				loss is None
+				or torch.isnan(loss)
+				or torch.isinf(loss)
+				or loss.item() == 0
+			):
 				self.optimizer.zero_grad()
 				continue
 
 			loss = loss / self.accumulation_steps
 			loss.backward()
 
-			if (step + 1) % self.accumulation_steps == 0 or (step + 1) == len(self.train_loader):
+			if (step + 1) % self.accumulation_steps == 0 or (step + 1) == len(
+				self.train_loader
+			):
 				self._optimizer_step()
-
 				current_loss_val = loss.item() * self.accumulation_steps
 				self._log_metrics(current_loss_val)
-
-				# Сохранение чекпоинта с учётом процентного интервала
 				self._maybe_save_checkpoint(epoch)
 
 			total_loss += loss.item() * self.accumulation_steps
@@ -409,29 +436,6 @@ class CausalLMTrainer:
 			)
 
 		return total_loss / len(self.train_loader)
-
-	def _optimizer_step(self):
-		torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=0.5)
-		self.optimizer.step()
-		self.optimizer.zero_grad()
-		self.scheduler.step()
-		self.global_step += 1
-
-	def _log_metrics(self, current_loss):
-		alpha = 0.9
-		if not hasattr(self, 'smoothed_loss') or self.smoothed_loss is None:
-			self.smoothed_loss = current_loss
-		else:
-			self.smoothed_loss = alpha * self.smoothed_loss + (1 - alpha) * current_loss
-
-		self.writer.add_scalar("train/loss", self.smoothed_loss, self.global_step)
-		self.writer.add_scalar("train/lr", self.scheduler.get_last_lr()[0], self.global_step)
-
-	def _maybe_save_checkpoint(self, epoch):
-		"""Сохраняет чекпоинт, если прошло checkpoint_step_interval шагов или достигнут конец."""
-		# Используем вычисленный интервал из процентов
-		if (self.global_step % self.checkpoint_step_interval == 0) or (self.global_step == self.total_steps):
-			self._save_checkpoint(epoch, self.global_step)
 
 	def validate(self, epoch):
 		self.model.eval()
@@ -444,20 +448,49 @@ class CausalLMTrainer:
 				attention_mask = batch["attention_mask"].to(self.device)
 				labels = batch["labels"].to(self.device)
 
-				outputs = self.model(
-					input_ids=input_ids, attention_mask=attention_mask, labels=labels
+				outputs = self.model(input_ids=input_ids, attention_mask=attention_mask)
+				logits = outputs.logits
+				shift_logits = logits[..., :-1, :]  # без .contiguous()
+				shift_labels = labels[..., 1:]  # без .contiguous()
+				loss = self.criterion(
+					shift_logits.reshape(-1, self.model.config.vocab_size),
+					shift_labels.reshape(-1),
 				)
-				loss = outputs.loss
 				total_loss += loss.item()
 
 		avg_loss = total_loss / len(self.val_loader)
 		perplexity = math.exp(avg_loss) if avg_loss < 10 else float("inf")
 		tqdm.write(f"Val Loss: {avg_loss:.4f}, Perplexity: {perplexity:.2f}")
-
 		self.writer.add_scalar("val/loss", avg_loss, epoch)
 		self.writer.add_scalar("val/perplexity", perplexity, epoch)
-
 		return avg_loss, perplexity
+
+	def _optimizer_step(self):
+		torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=0.5)
+		self.optimizer.step()
+		self.optimizer.zero_grad()
+		self.scheduler.step()
+		self.global_step += 1
+
+	def _log_metrics(self, current_loss):
+		alpha = 0.9
+		if not hasattr(self, "smoothed_loss") or self.smoothed_loss is None:
+			self.smoothed_loss = current_loss
+		else:
+			self.smoothed_loss = alpha * self.smoothed_loss + (1 - alpha) * current_loss
+
+		self.writer.add_scalar("train/loss", self.smoothed_loss, self.global_step)
+		self.writer.add_scalar(
+			"train/lr", self.scheduler.get_last_lr()[0], self.global_step
+		)
+
+	def _maybe_save_checkpoint(self, epoch):
+		"""Сохраняет чекпоинт, если прошло checkpoint_step_interval шагов или достигнут конец."""
+		# Используем вычисленный интервал из процентов
+		if (self.global_step % self.checkpoint_step_interval == 0) or (
+			self.global_step == self.total_steps
+		):
+			self._save_checkpoint(epoch, self.global_step)
 
 	def _save_checkpoint(self, epoch, step):
 		checkpoint_dir = self.checkpoints_dir / f"step_{step}"
@@ -566,6 +599,7 @@ def train(test_mode=False, test_sample_size=100):
 	)
 	model.config.use_cache = False
 	model.gradient_checkpointing_enable()
+	# model.gradient_checkpointing_disable()
 
 	lora_config = LoraConfig(
 		r=LORA_R,
@@ -602,7 +636,11 @@ def train(test_mode=False, test_sample_size=100):
 		steps_per_epoch = 1
 
 	# 3. Общее количество шагов за все эпохи
-	total_steps = steps_per_epoch * (1 if test_mode else epochs)
+	total_steps = (
+		steps_per_epoch
+		if test_mode
+		else math.ceil(len(train_loader) * epochs // acc_steps)
+	)
 	checkpoint_interval = max(
 		1, int(total_steps * config["checkpoint_save_percent"] / 100)
 	)
@@ -657,9 +695,9 @@ def training_menu():
 			return False, None
 		elif choice == "2":
 			test_size = input(
-				f"{Fore.YELLOW}Примеров для теста (по умолчанию 256): {Style.RESET_ALL}"
+				f"{Fore.YELLOW}Примеров для теста (по умолчанию 500): {Style.RESET_ALL}"
 			).strip()
-			test_size = int(test_size) if test_size.isdigit() else 256
+			test_size = int(test_size) if test_size.isdigit() else 500
 			return True, test_size
 		elif choice == "3":
 			print(f"\n{Fore.YELLOW}Текущие параметры обучения:{Style.RESET_ALL}")
@@ -679,6 +717,7 @@ def training_menu():
 
 def start_train():
 	try:
+		bar(9, "Загрузка модулей...", current=9)
 		print("\n=== ОБУЧЕНИЕ QWEN3.5-4B НА ФИЗИКЕ ===\n")
 		test_mode, test_size = training_menu()
 		if test_mode is None:

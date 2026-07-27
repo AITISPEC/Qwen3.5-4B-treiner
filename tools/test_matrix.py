@@ -1,7 +1,9 @@
+from src.config import progress_bar as bar
+
 import time
 
 print()
-
+bar(4, "Загрузка модулей...", current=1)
 import sys
 from pathlib import Path
 
@@ -11,6 +13,7 @@ from colorama import Back, Fore, Style, init
 init()
 import torch
 
+bar(4, "Загрузка модулей...", current=2)
 from cli import ill_be_back
 
 # ✅⚠️❌ℹ
@@ -26,13 +29,14 @@ from src.config import (
 	warning,
 )
 
+bar(4, "Загрузка модулей...", current=3)
 try:
 	import triton
 
 	TRITON_AVAILABLE = True
 except ImportError:
 	TRITON_AVAILABLE = False
-
+bar(4, "Загрузка модулей...", current=4)
 torch.backends.cuda.matmul.allow_tf32 = True
 torch.backends.cudnn.benchmark = True
 
@@ -337,7 +341,6 @@ def system_info():
 	print("-" * 33)
 	check_gpu()
 	print("-" * 33)
-	ill_be_back()
 
 
 def test():
@@ -346,8 +349,12 @@ def test():
 	print("MATRIX SIZE BENCHMARK - FINDING OPTIMAL SIZE FOR TENSOR CORES")
 	print("=" * 61)
 	print()
+	system_info()
 	tests_sizes()
-	ill_be_back()
+	if torch.cuda.is_available():
+		torch.cuda.empty_cache()
+		torch.cuda.synchronize()
+		torch.cuda.ipc_collect()
 
 
 if __name__ == "__main__":

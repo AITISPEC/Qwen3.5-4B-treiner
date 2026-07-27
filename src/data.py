@@ -1,9 +1,12 @@
 # data.py
+from src.config import progress_bar as bar
+
 ma = False
 if __name__ == "__main__":
 	ma = True
 import time
 
+bar(6, "Загрузка модулей...", current=1)
 tt = lambda: time.time()
 tot = tt()
 from colorama import Back, Fore, Style, init
@@ -24,6 +27,7 @@ def ts(t, n):
 	return c
 
 
+bar(6, "Загрузка модулей...", current=2)
 st = tt()
 if ma:
 	print()
@@ -47,7 +51,7 @@ from collections import Counter
 
 if ma:
 	print(ts(st, "collections"))
-
+bar(6, "Загрузка модулей...", current=3)
 from typing import Any, Dict, List, Tuple
 
 if ma:
@@ -77,17 +81,17 @@ from src.config import (
 
 if ma:
 	print(ts(st, "config"))
-
+bar(6, "Загрузка модулей...", current=4)
 import pandas as pd
 
 if ma:
 	print(ts(st, "pandas"))
-
+bar(6, "Загрузка модулей...", current=5)
 from sklearn.model_selection import train_test_split
 
 if ma:
 	print(ts(st, "sklearn"))
-
+bar(6, "Загрузка модулей...", current=6)
 if ma:
 	print("\n" + ts(tot, "Общее время импортов") + "\n")
 

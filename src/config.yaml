@@ -17,17 +17,17 @@ paths:
 training:
   epochs: 3 # 1 для теста
   max_len: 768
-  batch_size: 1
-  accumulation_steps: 20
+  batch_size: 2
+  accumulation_steps: 10
   learning_rate: 5e-5
   weight_decay: 0.01
   fp32: false
   use_triton: True
-  num_workers: 4 # 1 для теста
+  num_workers: 8 # 1 для теста
   warmup_percent: 0.15
   checkpoint_save_percent: 10   # % от общего числа шагов для сохранения чекпоинтов
-  lora_r: 4
-  lora_alpha: 8
+  lora_r: 32
+  lora_alpha: 64
   lora_dropout: 0.05
   lora_modules: ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
   lora_bias: "none"

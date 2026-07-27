@@ -1,7 +1,10 @@
 # cli.py
+
 ma = False
 if __name__ == "__main__":
 	ma = True
+	import tools.dell
+
 import time
 
 tt = lambda: time.time()
@@ -28,6 +31,11 @@ st = tt()
 if ma:
 	print()
 
+if ma:
+	print(ts(st, "time"))
+if ma:
+	print(ts(st, "colorama"))
+
 import os
 
 if ma:
@@ -50,15 +58,20 @@ from src.config import (
 if ma:
 	print(ts(st, "config"))
 
-import pickle
-
-if ma:
-	print(ts(st, "pickle"))
-
 import sys
 
 if ma:
 	print(ts(st, "sys"))
+
+import pickle
+
+import gc
+
+if ma:
+	print(ts(st, "gc"))
+
+if ma:
+	print(ts(st, "pickle"))
 
 import yaml
 
@@ -248,13 +261,43 @@ def check_meta():
 	ill_be_back()
 
 
+def data():
+	try:
+		from src.data import data_start
+
+		data_start()
+	except Exception as e:
+		error(f"Критическая ошибка: {e}")
+		traceback.print_exc()
+
+
 def start_learning():
 	try:
-		progress_bar(3, "Запускаю процессы обучения...")
-		success("С Любовью!")
 		from src.train import start_train
 
 		start_train()
+	except Exception as e:
+		error(f"Критическая ошибка: {e}")
+		traceback.print_exc()
+	ill_be_back()
+
+
+def sys_info():
+	try:
+		from tools.test_matrix import system_info
+
+		system_info()
+	except Exception as e:
+		error(f"Критическая ошибка: {e}")
+		traceback.print_exc()
+	ill_be_back()
+
+
+def matrix_info():
+	try:
+		from tools.test_matrix import test
+
+		test()
 	except Exception as e:
 		error(f"Критическая ошибка: {e}")
 		traceback.print_exc()
@@ -374,6 +417,7 @@ def cli():
 			"Тест матриц",
 			"Параметры обучения",
 			"Запустить обучение",
+			"Слияние",
 		]
 		choice = menu(options)
 		if choice:
@@ -381,25 +425,25 @@ def cli():
 			print()
 			info(f"Выбрано: {options[choice]}{Style.RESET_ALL}")
 			if choice == 0:
-				from src.data import data_start
-
-				data_start()
+				data()
 			elif choice == 1:
 				check_meta()
 			elif choice == 2:
 				check_logs()
 			elif choice == 3:
-				from tools.test_matrix import system_info
-
-				system_info()
+				sys_info()
 			elif choice == 4:
-				from tools.test_matrix import test
-
-				test()
+				matrix_info()
 			elif choice == 5:
 				change_parameters()
 			elif choice == 6:
 				start_learning()
+			elif choice == 7:
+				from tools.merge import start_merge
+
+				start_merge()
+		else:
+			gc.collect()
 	except Exception as e:
 		error(f"Ошибка: {e}")
 		traceback.print_exc()
