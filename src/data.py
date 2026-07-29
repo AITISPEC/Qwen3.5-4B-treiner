@@ -253,7 +253,7 @@ def data_start():
 			sample_frac = test_sample_size / 100.0
 			df = df.sample(frac=sample_frac, random_state=42)
 
-		train_df, val_df, test_df = prepare_physics_splits(df, stratify=not isTestMode)
+		train_df, val_df, test_df = prepare_physics_splits(df, stratify=False)
 		processed_data = prepare_processed_data(train_df, val_df, test_df)
 
 		meta_data = {

@@ -127,6 +127,7 @@ from transformers import (
 	AutoTokenizer,
 	AutoModelForCausalLM,
 	get_cosine_schedule_with_warmup,
+	DataCollatorForSeq2Seq,
 )
 
 if ma:
@@ -233,38 +234,25 @@ class PhysicsDataset(Dataset):
 		prompt = self.prompts[idx]
 		response = self.responses[idx]
 
-		# Токенизируем промпт и ответ строго раздельно, чтобы точно знать их длину
 		prompt_tokens = self.tokenizer(prompt, add_special_tokens=True)
-		# Для ответа отключаем добавление BOS токена, но сохраняем EOS (конец строки)
 		response_tokens = self.tokenizer(
 			response + self.tokenizer.eos_token, add_special_tokens=False
 		)
 
 		input_ids = prompt_tokens["input_ids"] + response_tokens["input_ids"]
 		attention_mask = [1] * len(input_ids)
-
-		# Создаем labels: для промпта ставим -100, для ответа оставляем как есть
 		labels = [-100] * len(prompt_tokens["input_ids"]) + response_tokens["input_ids"]
 
-		# Обрезаем, если текст превышает max_len
+		# Обрезка до max_len (без паддинга)
 		if len(input_ids) > self.max_len:
 			input_ids = input_ids[: self.max_len]
 			attention_mask = attention_mask[: self.max_len]
 			labels = labels[: self.max_len]
 
-		# Применяем ручной паддинг до max_length
-		padding_len = self.max_len - len(input_ids)
-		if padding_len > 0:
-			input_ids += [self.tokenizer.pad_token_id] * padding_len
-			attention_mask += [0] * padding_len
-			labels += [
-				-100
-			] * padding_len  # Важно: паддинг в лоссе тоже игнорируем (-100)
-
 		return {
-			"input_ids": torch.tensor(input_ids, dtype=torch.long),
-			"attention_mask": torch.tensor(attention_mask, dtype=torch.long),
-			"labels": torch.tensor(labels, dtype=torch.long),
+			"input_ids": input_ids,
+			"attention_mask": attention_mask,
+			"labels": labels,
 		}
 
 
@@ -276,7 +264,7 @@ def print_parameters(test_mode):
 		info("Параметры обучения:")
 		lora_modules_str = ", ".join(config.get("lora_modules", []))
 		print(
-			f"{Fore.GREEN} [CONFIG]{Fore.RESET} Epochs:             {Style.BRIGHT}{Fore.YELLOW if test_mode else Fore.GREEN}{'1' if test_mode else EPOCHS}{Style.RESET_ALL}"
+			f"{Fore.GREEN} [CONFIG]{Fore.RESET} Epochs:             {Style.BRIGHT}{Fore.YELLOW if test_mode else Fore.RESET}{'test (1)' if test_mode else EPOCHS}{Style.RESET_ALL}"
 		)
 		print(
 			f"{Fore.GREEN} [CONFIG]{Fore.RESET} Max Length:         {Style.BRIGHT}{MAX_LEN}{Style.RESET_ALL}"
@@ -285,7 +273,7 @@ def print_parameters(test_mode):
 			f"{Fore.GREEN} [CONFIG]{Fore.RESET} Batch Size:         {Style.BRIGHT}{BATCH_SIZE}{Style.RESET_ALL}"
 		)
 		print(
-			f"{Fore.GREEN} [CONFIG]{Fore.RESET} Accumulation Steps: {Style.BRIGHT}{ACCUMULATION_STEPS}{Style.RESET_ALL}"
+			f"{Fore.GREEN} [CONFIG]{Fore.RESET} Accumulation Steps: {Style.BRIGHT}{Fore.YELLOW if test_mode else Fore.RESET}{'test (2)' if test_mode else ACCUMULATION_STEPS}{Style.RESET_ALL}"
 		)
 		print(
 			f"{Fore.GREEN} [CONFIG]{Fore.RESET} Learning Rate:      {Style.BRIGHT}{LEARNING_RATE}{Style.RESET_ALL}"
@@ -294,13 +282,13 @@ def print_parameters(test_mode):
 			f"{Fore.GREEN} [CONFIG]{Fore.RESET} Weight Decay:       {Style.BRIGHT}{WEIGHT_DECAY}{Style.RESET_ALL}"
 		)
 		print(
-			f"{Fore.GREEN} [CONFIG]{Fore.RESET} FP32 Precision:     {Style.BRIGHT}{Fore.GREEN if config.get('fp32') else Fore.RED}{config.get('fp32')}{Style.RESET_ALL}"
+			f"{Fore.GREEN} [CONFIG]{Fore.RESET} FP32 Precision:     {Style.BRIGHT}{'fp32' if config.get('fp32') else 'bfloat16'}{Style.RESET_ALL}"
 		)
 		print(
-			f"{Fore.GREEN} [CONFIG]{Fore.RESET} Use Triton:         {Style.BRIGHT}{Fore.GREEN if config.get('use_triton') else Fore.RED}{config.get('use_triton')}{Style.RESET_ALL}"
+			f"{Fore.GREEN} [CONFIG]{Fore.RESET} Use Triton:         {Style.BRIGHT}{config.get('use_triton')}{Style.RESET_ALL}"
 		)
 		print(
-			f"{Fore.GREEN} [CONFIG]{Fore.RESET} Num Workers:        {Style.BRIGHT}{Fore.YELLOW if test_mode else Fore.GREEN}{'1' if test_mode else NUM_WORKERS}{Style.RESET_ALL}"
+			f"{Fore.GREEN} [CONFIG]{Fore.RESET} Num Workers:        {Style.BRIGHT}{Fore.YELLOW if test_mode else Fore.RESET}{'test (1)' if test_mode else NUM_WORKERS}{Style.RESET_ALL}"
 		)
 		print(
 			f"{Fore.GREEN} [CONFIG]{Fore.RESET} Warmup Percent:     {Style.BRIGHT}{config.get('warmup_percent')}{Style.RESET_ALL}"
@@ -355,7 +343,7 @@ class CausalLMTrainer:
 		self.test_mode = test_mode
 
 		self.epochs = 1 if test_mode else config["epochs"]
-		self.accumulation_steps = config["accumulation_steps"]
+		self.accumulation_steps = 2 if test_mode else config["accumulation_steps"]
 		self.checkpoints_dir = Path(config["checks_dir"])
 		self.output_dir = Path(config["final_model_dir"])
 		self.log_dir = Path(config["logs_dir"])
@@ -487,6 +475,8 @@ class CausalLMTrainer:
 	def _maybe_save_checkpoint(self, epoch):
 		"""Сохраняет чекпоинт, если прошло checkpoint_step_interval шагов или достигнут конец."""
 		# Используем вычисленный интервал из процентов
+		if self.test_mode:
+			return
 		if (self.global_step % self.checkpoint_step_interval == 0) or (
 			self.global_step == self.total_steps
 		):
@@ -503,8 +493,6 @@ class CausalLMTrainer:
 		if val_loss < self.best_loss:
 			self.best_loss = val_loss
 			if not self.test_mode:
-				self.model.save_pretrained(self.output_dir)
-				self.tokenizer.save_pretrained(self.output_dir)
 				best_subdir = self.bests_dir / f"epoch_{epoch+1}_loss_{val_loss:.4f}"
 				self.model.save_pretrained(best_subdir)
 				self.tokenizer.save_pretrained(best_subdir)
@@ -520,6 +508,10 @@ class CausalLMTrainer:
 				epoch_dir = self.checkpoints_dir / f"epoch_{epoch+1}"
 				self.model.save_pretrained(epoch_dir)
 				self.tokenizer.save_pretrained(epoch_dir)
+
+		self.model.save_pretrained(self.output_dir)
+		self.tokenizer.save_pretrained(self.output_dir)
+		print(f"Final model saved to {self.output_dir}")
 
 		self.writer.close()
 		return {"best_loss": self.best_loss}
@@ -562,19 +554,30 @@ def train(test_mode=False, test_sample_size=100):
 	train_dataset = PhysicsDataset(train_prompts, train_responses, tokenizer, MAX_LEN)
 	val_dataset = PhysicsDataset(val_prompts, val_responses, tokenizer, MAX_LEN)
 
+	data_collator = DataCollatorForSeq2Seq(
+		tokenizer=tokenizer,
+		padding=True,  # динамический паддинг до максимальной длины в батче
+		label_pad_token_id=-100,
+		pad_to_multiple_of=8,  # можно указать 8 для оптимизации на тензорных ядрах
+		return_tensors="pt",
+	)
+
 	train_loader = DataLoader(
 		train_dataset,
 		batch_size=BATCH_SIZE,
 		shuffle=True,
 		num_workers=1 if test_mode else NUM_WORKERS,
 		pin_memory=True,
+		collate_fn=data_collator,
 	)
+
 	val_loader = DataLoader(
 		val_dataset,
 		batch_size=BATCH_SIZE,
 		shuffle=False,
 		num_workers=1 if test_mode else NUM_WORKERS,
 		pin_memory=True,
+		collate_fn=data_collator,
 	)
 
 	torch.cuda.empty_cache()
@@ -588,14 +591,16 @@ def train(test_mode=False, test_sample_size=100):
 		bnb_4bit_quant_type="nf4",
 	)
 
-	torch.backends.cuda.enable_flash_sdp(False)
+	torch.backends.cuda.enable_flash_sdp(True)
+	torch.backends.cuda.enable_mem_efficient_sdp(True)
 
 	model = AutoModelForCausalLM.from_pretrained(
 		MODEL_NAME,
 		quantization_config=bnb_config,
-		device_map="cuda",
+		device_map="auto",
 		trust_remote_code=True,
-		# attn_implementation="flash_attention_2",
+		attn_implementation="flash_attention_2",
+		dtype=torch.bfloat16,
 	)
 	model.config.use_cache = False
 	model.gradient_checkpointing_enable()
@@ -610,6 +615,7 @@ def train(test_mode=False, test_sample_size=100):
 		task_type=LORA_TASK_TYPE,
 	)
 	model = get_peft_model(model, lora_config)
+
 	model.print_trainable_parameters()
 
 	optimizer = AdamW(
